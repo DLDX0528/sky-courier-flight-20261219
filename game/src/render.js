@@ -24,13 +24,27 @@ export function createRenderer(canvas) {
   const scenery = buildScenery();
   const clouds = buildClouds();
   const particles = [];
+  // Smoothed camera attitude: the chase cam lags a touch behind the
+  // aeroplane so banks feel flown, not bolted on. Reset on big jumps
+  // (mission start / photograph scenes) to avoid a long swing-in.
+  const camState = { heading: null, pitch: 0, roll: 0 };
 
   // Camera basis from heading / pitch / roll.
-  function cameraFor(plane, mode, time) {
+  function cameraFor(plane, mode, time, dt = 1 / 60) {
     const chase = mode === 'chase';
-    const heading = plane.heading;
-    const pitch = plane.pitch * (chase ? 0.55 : 0.92);
-    const roll = plane.bank * (chase ? 0.5 : 0.92);
+    if (camState.heading === null || Math.abs(wrapAngle(plane.heading - camState.heading)) > 1.2) {
+      camState.heading = plane.heading; camState.pitch = plane.pitch; camState.roll = plane.bank;
+    }
+    const k = chase ? Math.min(1, dt * 4.2) : Math.min(1, dt * 14);
+    camState.heading += wrapAngle(plane.heading - camState.heading) * k;
+    camState.pitch += (plane.pitch - camState.pitch) * k;
+    camState.roll += (plane.bank - camState.roll) * k;
+    // Stall buffet + a whisper of speed shake, felt through the frame.
+    const buffet = plane.stalled ? 0.016 : plane.speed > 96 ? 0.0022 : 0;
+    const shake = buffet ? Math.sin(time * 47) * buffet + Math.sin(time * 31 + 1.7) * buffet * 0.6 : 0;
+    const heading = camState.heading;
+    const pitch = camState.pitch * (chase ? 0.55 : 0.92) + shake;
+    const roll = camState.roll * (chase ? 0.5 : 0.92) + shake * 0.7;
     let cam;
     if (chase) {
       const back = 34, up = 10.5;
@@ -53,7 +67,8 @@ export function createRenderer(canvas) {
     const cr = Math.cos(roll), sr = Math.sin(roll);
     const r2 = r.map((v, i) => v * cr + u[i] * sr);
     const u2 = u.map((v, i) => u[i] * cr - r[i] * sr);
-    return { cam, f, r: r2, u: u2, heading, pitch, roll, time };
+    const focal = FOCAL * (1 - clamp((plane.speed - 62) / 220, -0.05, 0.16));
+    return { cam, f, r: r2, u: u2, heading, pitch, roll, time, focal };
   }
 
   function project(c, x, y, z) {
@@ -62,10 +77,11 @@ export function createRenderer(canvas) {
     if (cz < 2) return null;
     const cx = dx * c.r[0] + dy * c.r[1] + dz * c.r[2];
     const cy = dx * c.u[0] + dy * c.u[1] + dz * c.u[2];
+    const focal = c.focal || FOCAL;
     return {
-      x: VIEW_W / 2 + (cx * FOCAL) / cz,
-      y: VIEW_H / 2 - (cy * FOCAL) / cz,
-      z: cz, scale: FOCAL / cz,
+      x: VIEW_W / 2 + (cx * focal) / cz,
+      y: VIEW_H / 2 - (cy * focal) / cz,
+      z: cz, scale: focal / cz,
     };
   }
 
@@ -101,7 +117,7 @@ export function createRenderer(canvas) {
     }
 
     // Sea: everything below the (rolled) horizon line.
-    const horizonY = VIEW_H / 2 + Math.tan(c.pitch) * FOCAL;
+    const horizonY = VIEW_H / 2 + Math.tan(c.pitch) * (c.focal || FOCAL);
     ctx.save();
     ctx.translate(VIEW_W / 2, horizonY);
     ctx.rotate(-c.roll);
@@ -122,6 +138,18 @@ export function createRenderer(canvas) {
       ctx.fillStyle = glitter;
       ctx.fillRect(gx - 130, 0, 260, VIEW_H * 0.8);
     }
+    // Wind-ruffled wavelets: short bright dashes scrolling toward us.
+    ctx.strokeStyle = 'rgba(255,255,255,.20)';
+    ctx.lineWidth = 1.6;
+    for (let i = 0; i < 46; i++) {
+      const seed = i * 137.5;
+      const yy = 14 + ((seed * 7 + c.time * (9 + (i % 5) * 4)) % (VIEW_H * 0.62));
+      const xx = ((seed * 13) % (VIEW_W * 1.7)) - VIEW_W * 0.85 + Math.sin(c.time * 0.7 + i) * 9;
+      const len = 14 + (yy / VIEW_H) * 64;
+      ctx.globalAlpha = clamp(yy / (VIEW_H * 0.55), 0.08, 0.55);
+      ctx.beginPath(); ctx.moveTo(xx, yy); ctx.lineTo(xx + len, yy); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
     ctx.restore();
     void plane;
   }
@@ -163,7 +191,12 @@ export function createRenderer(canvas) {
       const slope = Math.max(
         Math.abs(q.b.h - q.a.h), Math.abs(q.d.h - q.a.h),
         Math.abs(q.e.h - q.b.h), Math.abs(q.e.h - q.d.h)) / CELL;
-      ctx.fillStyle = fogMix(terrainColor(q.mx, q.mz, h, slope, sky), q.dist, sky);
+      // Directional light: facets tilted toward the sun brighten,
+      // away-facing slopes fall into shade — the island gains relief.
+      const gx = ((q.b.h + q.e.h) - (q.a.h + q.d.h)) / (2 * CELL);
+      const gz = ((q.d.h + q.e.h) - (q.a.h + q.b.h)) / (2 * CELL);
+      const light = clamp(1 - (gx * Math.sin(sky.sunAz) + gz * Math.cos(sky.sunAz)) * 0.85, 0.62, 1.28);
+      ctx.fillStyle = fogMix(terrainColor(q.mx, q.mz, h, slope, sky, light), q.dist, sky);
       ctx.beginPath();
       ctx.moveTo(q.a.p.x, q.a.p.y);
       ctx.lineTo(q.b.p.x, q.b.p.y);
@@ -288,17 +321,50 @@ export function createRenderer(canvas) {
         pts.push(project(c, px, py, pz));
       }
       if (pts.some((p) => !p)) return;
-      const pulse = isNext ? 0.75 + Math.sin(time * 4) * 0.25 : 1;
+      const pulse = isNext ? 0.78 + Math.sin(time * 4) * 0.22 : 1;
       const color = ring.passed ? 'rgba(110,220,140,.5)'
-        : isNext ? `rgba(255,196,64,${0.95 * pulse})` : 'rgba(90,220,225,.55)';
-      ctx.strokeStyle = color;
-      ctx.lineWidth = clamp(centre.scale * (isNext ? 3.4 : 2.2), 2, 15);
+        : isNext ? `rgba(255,196,64,${0.98 * pulse})` : 'rgba(90,220,225,.6)';
+      const trace = (scaleR) => {
+        ctx.beginPath();
+        for (let i = 0; i <= 40; i++) {
+          const a = (i / 40) * Math.PI * 2;
+          const p = project(c, ring.x + rx * Math.cos(a) * ring.r * scaleR,
+            ring.y + Math.sin(a) * ring.r * scaleR, ring.z + rz * Math.cos(a) * ring.r * scaleR);
+          if (!p) return false;
+          i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y);
+        }
+        return true;
+      };
+      // Halo, body, white-hot core: reads at any distance, any sky.
       ctx.shadowColor = color;
-      ctx.shadowBlur = isNext ? 18 : 6;
-      ctx.beginPath();
-      pts.forEach((p, i) => i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
-      ctx.stroke();
+      ctx.shadowBlur = isNext ? 26 : 8;
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = 0.32;
+      ctx.lineWidth = clamp(centre.scale * (isNext ? 9 : 5), 4, 34);
+      if (trace(1)) ctx.stroke();
+      ctx.globalAlpha = 1;
+      ctx.lineWidth = clamp(centre.scale * (isNext ? 3.6 : 2.3), 2.2, 16);
+      if (trace(1)) ctx.stroke();
       ctx.shadowBlur = 0;
+      if (!ring.passed) {
+        ctx.strokeStyle = isNext ? 'rgba(255,252,238,.95)' : 'rgba(230,252,255,.7)';
+        ctx.lineWidth = clamp(centre.scale * 1.15, 1.1, 5);
+        if (trace(0.94)) ctx.stroke();
+      }
+      if (isNext) {
+        // Rotating chevrons on the rim pull the eye to the gate.
+        ctx.fillStyle = '#ffd34d';
+        for (let i = 0; i < 4; i++) {
+          const a = time * 1.5 + i * Math.PI / 2;
+          const p = project(c, ring.x + rx * Math.cos(a) * ring.r * 1.14,
+            ring.y + Math.sin(a) * ring.r * 1.14, ring.z + rz * Math.cos(a) * ring.r * 1.14);
+          if (!p) continue;
+          const s = clamp(centre.scale * 5.5, 4, 17);
+          ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(-a);
+          ctx.beginPath(); ctx.moveTo(s, 0); ctx.lineTo(-s * 0.6, -s * 0.62); ctx.lineTo(-s * 0.6, s * 0.62);
+          ctx.closePath(); ctx.fill(); ctx.restore();
+        }
+      }
       if (isNext) {
         // Beacon pillar so the objective reads from anywhere.
         const top = project(c, ring.x, ring.y + 420, ring.z);
@@ -313,9 +379,11 @@ export function createRenderer(canvas) {
           ctx.beginPath(); ctx.moveTo(bot.x, bot.y); ctx.lineTo(top.x, top.y); ctx.stroke();
         }
         ctx.fillStyle = '#ffd34d';
-        ctx.font = 'bold 17px system-ui, sans-serif';
+        ctx.font = '900 18px system-ui, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('▼ NEXT RING', centre.x, centre.y - ring.r * centre.scale - 16);
+        ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = 6;
+        ctx.fillText(`▼ NEXT RING · ${Math.round(centre.z)} m`, centre.x, centre.y - ring.r * centre.scale - 18);
+        ctx.shadowBlur = 0;
       }
     });
     // Cargo drop zones: painted target circles on the ground.
@@ -492,6 +560,12 @@ export function createRenderer(canvas) {
       const w = Math.min(cloud.s * p.scale, 300);
       if (w < 26) continue;
       const alpha = clamp(1.15 - p.z / 8000, 0.25, 0.92);
+      // Soft grey belly first, so puffs sit in the sky with volume.
+      const belly = ctx.createRadialGradient(p.x, p.y + w * 0.14, 0, p.x, p.y + w * 0.14, w * 0.85);
+      belly.addColorStop(0, `rgba(120,140,165,${alpha * 0.34})`);
+      belly.addColorStop(1, 'rgba(120,140,165,0)');
+      ctx.fillStyle = belly;
+      ctx.beginPath(); ctx.ellipse(p.x, p.y + w * 0.16, w * 0.88, w * 0.3, 0, 0, Math.PI * 2); ctx.fill();
       for (let i = 0; i < cloud.puffs; i++) {
         const t = i / (cloud.puffs - 1 || 1);
         const px = p.x + (t - 0.5) * w * 1.5;
@@ -550,7 +624,7 @@ export function createRenderer(canvas) {
   return {
     // mode: 'chase' | 'cockpit'
     draw({ plane, mission, sky, mode, time, dt }) {
-      const c = cameraFor(plane, mode, time);
+      const c = cameraFor(plane, mode, time, dt);
       drawSkyAndSea(c, sky, plane);
       drawTerrain(c, sky);
       drawRunway(c, sky, plane, time);

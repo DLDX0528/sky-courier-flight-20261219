@@ -151,6 +151,35 @@ function minimap(ctx, plane, mission, objective) {
   void mission;
 }
 
+// One contextual hint: what a good instructor would say right now.
+function coachLine(plane, mission, dist) {
+  const agl = altitudeAgl(plane);
+  if (plane.stalled) return 'Coach: nose down, full power, wings level';
+  if (mission.def.goal === 'cargo' && mission.zones.some((z) => !z.done)) {
+    if (dist < 420 && agl > 260) return 'Coach: too high — descend before you drop (X)';
+    if (dist < 420) return 'Coach: lead the village, then X to drop';
+    return `Coach: ${mission.cratesLeft} crate(s) aboard — mind the wind`;
+  }
+  if (objectiveIsStrip(mission)) {
+    if (!plane.gearDown && dist < 2600) return 'Coach: gear down (G), flaps (F), slow to ~90 kt';
+    if (plane.gearDown && plane.flaps < 2 && dist < 1800) return 'Coach: full flaps, aim for the piano keys';
+    if (dist < 1200) return 'Coach: two red, two white on the PAPI = on slope';
+    return 'Coach: line up on 36, keep her gentle';
+  }
+  const ring = mission.rings[mission.ringIndex];
+  if (ring) {
+    const dh = Math.round(ring.y - plane.y);
+    if (Math.abs(dh) > 70) return `Coach: ring is ${dh > 0 ? dh + ' m above' : -dh + ' m below'} you`;
+    return mission.streak > 1 ? `Coach: streak ×${mission.streak} — centre it again` : 'Coach: follow the arrow, centre the ring';
+  }
+  return 'Coach: follow the arrow';
+}
+function objectiveIsStrip(mission) {
+  return (mission.def.goal === 'landing' && mission.ringIndex >= mission.rings.length)
+    || (mission.def.goal === 'rings' && mission.ringIndex >= mission.rings.length)
+    || (mission.def.goal === 'cargo' && mission.zones.every((z) => z.done));
+}
+
 export function drawHud(ctx, { plane, mission, objective, bearing, distToObjective, time }) {
   const heading = headingDeg(plane);
   const knots = plane.speed * 1.944;
@@ -167,8 +196,8 @@ export function drawHud(ctx, { plane, mission, objective, bearing, distToObjecti
   ctx.fillText('V/S ' + (plane.vy >= 0 ? '+' : '') + Math.round(plane.vy * 197), VIEW_W - 72, VIEW_H / 2 + 156);
   ctx.fillText('AGL ' + Math.round(altitudeAgl(plane) * 3.281) + ' ft', VIEW_W - 72, VIEW_H / 2 + 176);
 
-  // Mission card, top-left
-  panel(ctx, 22, 18, 300, 96);
+  // Mission card, top-left (with a one-line coach for the next decision)
+  panel(ctx, 22, 18, 316, 118);
   ctx.textAlign = 'left';
   ctx.fillStyle = '#ffd34d';
   ctx.font = '900 20px system-ui, sans-serif';
@@ -181,6 +210,9 @@ export function drawHud(ctx, { plane, mission, objective, bearing, distToObjecti
   const mm = String(Math.floor(mission.time / 60)).padStart(2, '0');
   const ss = String(Math.floor(mission.time % 60)).padStart(2, '0');
   ctx.fillText(`SCORE ${mission.score}   TIME ${mm}:${ss}   ${(distToObjective / 1000).toFixed(1)} km`, 38, 94);
+  ctx.fillStyle = '#9fe8c0';
+  ctx.font = '700 13.5px system-ui, sans-serif';
+  ctx.fillText(coachLine(plane, mission, distToObjective), 38, 116);
 
   // Objective arrow at screen centre-top of the view
   ctx.save();

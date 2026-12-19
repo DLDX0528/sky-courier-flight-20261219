@@ -56,7 +56,7 @@ export function isOverRunway(x, z) {
 
 // Colour for a terrain facet: ramp by height, shaded by slope and by a
 // checker of farm fields on the low flat land.
-export function terrainColor(x, z, h, slope, sky) {
+export function terrainColor(x, z, h, slope, sky, light = 1) {
   let c = TERRAIN_RAMP[TERRAIN_RAMP.length - 1][1];
   for (let i = 1; i < TERRAIN_RAMP.length; i++) {
     if (h <= TERRAIN_RAMP[i][0]) {
@@ -77,7 +77,7 @@ export function terrainColor(x, z, h, slope, sky) {
     else if (pick === 3) c = [70, 140, 92];
   }
   if (slope > 0.8 && h > 80) c = [128, 120, 108];       // bare rock faces
-  const shade = clamp(1.08 - slope * 0.55, 0.55, 1.1) * sky.ambient;
+  const shade = clamp((1.08 - slope * 0.55) * light, 0.42, 1.22) * sky.ambient;
   return [clamp(c[0] * shade, 0, 255), clamp(c[1] * shade, 0, 255), clamp(c[2] * shade, 0, 255)];
 }
 

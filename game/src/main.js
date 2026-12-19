@@ -203,10 +203,15 @@ function drawDebrief() {
   ctx.fillStyle = 'rgba(226,244,252,.9)';
   const mm = String(Math.floor(m.time / 60)).padStart(2, '0');
   const ss = String(Math.floor(m.time % 60)).padStart(2, '0');
-  ctx.fillText(`time ${mm}:${ss}   ·   fuel ${Math.round(p.fuel)}%   ·   hull ${Math.round(p.hull)}%`, VIEW_W / 2, y + 238);
+  ctx.fillText(`time ${mm}:${ss}   ·   fuel ${Math.round(p.fuel)}%   ·   hull ${Math.round(p.hull)}%`, VIEW_W / 2, y + 232);
+  if (m.landing) {
+    ctx.font = '700 16px system-ui, sans-serif';
+    ctx.fillStyle = '#9fe8c0';
+    ctx.fillText(`touchdown ${m.landing.sink.toFixed(1)} m/s sink · ${Math.round(m.landing.speed * 1.944)} kt · ${Math.round(m.landing.offset)} m off centreline`, VIEW_W / 2, y + 258);
+  }
   ctx.fillStyle = '#ffffff';
   ctx.font = '800 20px system-ui, sans-serif';
-  ctx.fillText('Enter — next sortie      R — fly it again      Esc — title', VIEW_W / 2, y + 292);
+  ctx.fillText('Enter — next sortie      R — fly it again      Esc — title', VIEW_W / 2, y + 296);
 }
 
 function draw(dt) {
@@ -231,7 +236,7 @@ function draw(dt) {
 function setupShot(name) {
   if (name === 'cover') {
     startMission(0);
-    Object.assign(game.plane, { x: -210, y: 318, z: -1140, heading: 0.36, bank: -0.24, pitch: 0.03, speed: 66, throttle: 0.72 });
+    Object.assign(game.plane, { x: -165, y: 306, z: -1010, heading: 0.38, bank: -0.26, pitch: 0.03, speed: 66, throttle: 0.72 });
     game.mission.score = 1450; game.mission.time = 74;
     game.mission.message = 'Ring clear +820'; game.mission.messageT = 3;
   } else if (name === 'cockpit') {

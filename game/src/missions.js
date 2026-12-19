@@ -12,8 +12,9 @@ function ringCourse(count, seed) {
     [-200, 640, 3000], [-1300, 480, 2100], [-1700, 360, 800], [-700, 280, -500],
     [0, 220, -1250], [450, 300, 200],
   ];
+  // Gates tighten as the course goes on: 54 m of welcome, 38 m of nerve.
   return pts.slice(0, count).map(([x, y, z], i) => ({
-    x, y, z, r: 46, id: i, passed: false, seed: seed + i,
+    x, y, z, r: Math.round(54 - (16 * i) / Math.max(1, count - 1)), id: i, passed: false, seed: seed + i,
   }));
 }
 
@@ -32,7 +33,8 @@ export function createMission(def) {
     ringIndex: 0,
     zones: def.goal === 'cargo' ? dropZones() : [],
     cratesLeft: def.crates || 0, crates: [], // falling crates {x,y,z,vy}
-    landed: false, finished: false, grade: '',
+    landed: false, finished: false, grade: '', streak: 0, bestStreak: 0,
+    landing: null, // {label, bonus, sink, speed, offset} once down
   };
   if (def.goal === 'landing') {
     m.rings = [{ x: 0, y: 190, z: -1900, r: 60, id: 0, passed: false, seed: 1 }];
@@ -80,10 +82,16 @@ export function stepMission(m, plane, dt) {
     if (d < ring.r) {
       ring.passed = true;
       const centred = clamp(1 - d / ring.r, 0, 1);
-      const pts = Math.round(400 + centred * 600);
+      // Centred crossings build a streak multiplier; sloppy ones reset it.
+      m.streak = centred > 0.45 ? m.streak + 1 : 0;
+      m.bestStreak = Math.max(m.bestStreak, m.streak);
+      const mult = 1 + Math.min(m.streak, 6) * 0.12;
+      const pts = Math.round((400 + centred * 600) * mult);
       m.score += pts;
       m.ringIndex++;
-      say(m, centred > 0.72 ? `Dead centre! +${pts}` : `Ring clear +${pts}`);
+      say(m, centred > 0.72
+        ? (m.streak > 1 ? `Dead centre ×${m.streak} streak! +${pts}` : `Dead centre! +${pts}`)
+        : `Ring clear +${pts}`);
       events.push('ring');
     }
   }
@@ -124,11 +132,20 @@ export function stepMission(m, plane, dt) {
       m.def.goal === 'landing';
     const timeBonus = Math.max(0, Math.round((m.def.timeLimit - m.time) * 2));
     const hullBonus = Math.round(plane.hull * 6);
-    m.score += 800 + timeBonus + hullBonus;
+    // Touchdown quality: sink, speed and centreline, judged like a checkride.
+    const sink = Math.abs(plane.touchSink || 0);
+    const offset = Math.abs(plane.x - RUNWAY.x);
+    const q = clamp(1 - sink / 4.2, 0, 1) * 0.55
+      + clamp(1 - Math.abs((plane.touchSpeed || 50) - 46) / 34, 0, 1) * 0.25
+      + clamp(1 - offset / (RUNWAY.width / 2), 0, 1) * 0.2;
+    const label = q > 0.86 ? 'GREASED IT' : q > 0.68 ? 'SMOOTH' : q > 0.45 ? 'FIRM' : 'HEAVY ARRIVAL';
+    m.landing = { label, bonus: Math.round(q * 900), sink, speed: plane.touchSpeed || 0, offset };
+    m.score += 800 + timeBonus + hullBonus + m.landing.bonus;
     m.finished = true; m.state = goalsDone ? 'complete' : 'landed-early';
     m.grade = goalsDone
-      ? `Sortie complete — time bonus ${timeBonus}, hull bonus ${hullBonus}.`
-      : 'Home safe, but the job is unfinished.';
+      ? `${m.landing.label} — touchdown +${m.landing.bonus} · time +${timeBonus} · hull +${hullBonus}` +
+        (m.bestStreak > 1 ? ` · best streak ×${m.bestStreak}` : '')
+      : `Home safe (${m.landing.label.toLowerCase()}), but the job is unfinished.`;
     events.push('finish');
   } else if (m.time > m.def.timeLimit) {
     say(m, 'Light is fading — head home.');
