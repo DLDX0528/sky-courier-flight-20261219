@@ -6,7 +6,7 @@ import { terrainHeight } from './terrain.js';
 import { headingDeg, altitudeAgl } from './physics.js';
 
 function panel(ctx, x, y, w, h) {
-  ctx.fillStyle = 'rgba(8,18,28,.58)';
+  ctx.fillStyle = 'rgba(8,18,28,.5)';
   ctx.beginPath();
   ctx.roundRect(x, y, w, h, 10);
   ctx.fill();

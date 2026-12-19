@@ -217,12 +217,17 @@ export function drawCockpit(ctx, plane, heading, altitude) {
   // Windshield pillars
   ctx.fillStyle = '#20262c';
   ctx.beginPath();
-  ctx.moveTo(0, 0); ctx.lineTo(150, 0); ctx.lineTo(330, H * 0.66); ctx.lineTo(0, H * 0.8);
+  const pillar = ctx.createLinearGradient(0, 0, 190, 0);
+  pillar.addColorStop(0, '#171d23'); pillar.addColorStop(1, '#333e47');
+  ctx.fillStyle = pillar;
+  ctx.beginPath();
+  ctx.moveTo(0, 0); ctx.lineTo(64, 0); ctx.lineTo(196, H * 0.68); ctx.lineTo(0, H * 0.78);
   ctx.closePath(); ctx.fill();
   ctx.beginPath();
-  ctx.moveTo(W, 0); ctx.lineTo(W - 150, 0); ctx.lineTo(W - 330, H * 0.66); ctx.lineTo(W, H * 0.8);
+  ctx.moveTo(W, 0); ctx.lineTo(W - 64, 0); ctx.lineTo(W - 196, H * 0.68); ctx.lineTo(W, H * 0.78);
   ctx.closePath(); ctx.fill();
-  ctx.fillRect(0, 0, W, 34);
+  ctx.fillStyle = '#20262c';
+  ctx.fillRect(0, 0, W, 20);
   // Engine cowling nose visible ahead
   ctx.fillStyle = '#177e89';
   ctx.beginPath();
@@ -234,7 +239,7 @@ export function drawCockpit(ctx, plane, heading, altitude) {
   ctx.beginPath(); ctx.ellipse(W / 2 - 34, H * 0.63, 54, 8, -0.06, 0, Math.PI * 2); ctx.fill();
 
   // Panel
-  const panelY = H * 0.7;
+  const panelY = H * 0.725;
   const panelGrad = ctx.createLinearGradient(0, panelY, 0, H);
   panelGrad.addColorStop(0, '#39424b'); panelGrad.addColorStop(0.12, '#272f37');
   panelGrad.addColorStop(1, '#171d23');
@@ -245,7 +250,7 @@ export function drawCockpit(ctx, plane, heading, altitude) {
   ctx.fillStyle = '#11161b';
   rounded(ctx, 225, panelY - 16, W - 450, 26, 12); ctx.fill();
 
-  const gy = panelY + 92, r = 56;
+  const gy = panelY + 80, r = 52;
   const xs = [W / 2 - 330, W / 2 - 198, W / 2 - 66, W / 2 + 66, W / 2 + 198, W / 2 + 330];
   gauge(ctx, xs[0], gy, r, 'KNOTS', plane.speed * 1.944 / 240, String(Math.round(plane.speed * 1.944)), 0.82);
   attitudeBall(ctx, xs[1], gy, r, plane);

@@ -236,25 +236,26 @@ function draw(dt) {
 function setupShot(name) {
   if (name === 'cover') {
     startMission(0);
-    Object.assign(game.plane, { x: -165, y: 306, z: -1010, heading: 0.38, bank: -0.26, pitch: 0.03, speed: 66, throttle: 0.72 });
+    Object.assign(game.plane, { x: 470, y: 332, z: 150, heading: 0.57, bank: 0.36, pitch: 0.04, speed: 74, throttle: 0.8 });
+    game.mission.rings[0].passed = true; game.mission.ringIndex = 1; game.mission.streak = 2;
     game.mission.score = 1450; game.mission.time = 74;
-    game.mission.message = 'Ring clear +820'; game.mission.messageT = 3;
+    game.mission.message = 'Dead centre ×2 streak! +820'; game.mission.messageT = 3;
   } else if (name === 'cockpit') {
     startMission(1);
-    Object.assign(game.plane, { x: -1250, y: 430, z: -1050, heading: 0.62, bank: 0.2, pitch: 0.02, speed: 64, throttle: 0.68, fuel: 81 });
+    Object.assign(game.plane, { x: -1550, y: 445, z: -950, heading: 0.52, bank: 0.16, pitch: 0.02, speed: 64, throttle: 0.68, fuel: 81 });
     game.camera = 'cockpit';
     game.mission.score = 980; game.mission.time = 132; game.mission.cratesLeft = 2;
   } else if (name === 'dusk') {
     startMission(2);
-    Object.assign(game.plane, { x: 330, y: 126, z: -1150, heading: -0.23, bank: -0.14, pitch: -0.04, speed: 47, throttle: 0.34, gearDown: true, flaps: 2, fuel: 31 });
+    Object.assign(game.plane, { x: 330, y: 126, z: -1150, heading: -0.23, bank: -0.14, pitch: -0.045, speed: 47, throttle: 0.34, gearDown: true, flaps: 2, fuel: 31 });
     game.mission.ringIndex = 1;
     game.mission.rings[0].passed = true;
     game.mission.score = 860; game.mission.time = 164;
   } else if (name === 'cargo') {
     startMission(1);
-    Object.assign(game.plane, { x: -2280, y: 425, z: -460, heading: 1.0, bank: 0.3, pitch: 0.02, speed: 61, throttle: 0.7, fuel: 76 });
+    Object.assign(game.plane, { x: -2380, y: 405, z: -120, heading: 1.08, bank: 0.32, pitch: 0.02, speed: 61, throttle: 0.7, fuel: 76 });
     game.mission.score = 1150; game.mission.time = 118; game.mission.cratesLeft = 1;
-    game.mission.crates.push({ x: -2035, y: 255, z: -310, vx: 4, vz: 2, vy: -6.5, chute: true, landed: false });
+    game.mission.crates.push({ x: -2215, y: 322, z: -30, vx: 4, vz: 2, vy: -6.5, chute: true, landed: false });
     game.mission.message = 'Crate away!'; game.mission.messageT = 3;
   } else {
     return false;

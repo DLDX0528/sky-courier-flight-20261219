@@ -1,7 +1,7 @@
 // The island: one analytic heightfield shared by rendering, collision and
 // the minimap, so what you see is exactly what you can hit. A volcanic
 // cone in the north, rolling fields, a flattened apron for the runway.
-import { RUNWAY, TERRAIN_RAMP, clamp, lerp, smoothNoise } from './config.js';
+import { RUNWAY, TERRAIN_RAMP, clamp, lerp, smoothNoise, hash2 } from './config.js';
 
 function fbm(x, z, octaves) {
   let sum = 0, amp = 1, freq = 1, norm = 0;
@@ -69,15 +69,23 @@ export function terrainColor(x, z, h, slope, sky, light = 1) {
   }
   // Patchwork fields: two greens and a wheat tone in 240 m squares.
   if (h > 6 && h < 110 && slope < 0.22) {
-    const fx = Math.floor(x / 300), fz = Math.floor(z / 300);
+    const fx = Math.floor(x / 230), fz = Math.floor(z / 230);
     const pick = ((fx * 7 + fz * 13) % 5 + 5) % 5;
-    if (pick === 0) c = [214, 186, 92];
+    if (pick === 0) c = [178, 160, 94];
     else if (pick === 1) c = [92, 172, 78];
     else if (pick === 2) c = [150, 198, 88];
     else if (pick === 3) c = [70, 140, 92];
   }
-  if (slope > 0.8 && h > 80) c = [128, 120, 108];       // bare rock faces
-  const shade = clamp((1.08 - slope * 0.55) * light, 0.42, 1.22) * sky.ambient;
+  if (slope > 0.8 && h > 80) c = [132, 122, 108];       // bare rock faces
+  // Woodland mottling and meadow grain so facets never read as flat cards.
+  const grain = hash2(Math.floor(x / 95), Math.floor(z / 95));
+  const wood = smoothNoise(x * 0.0011 + 31, z * 0.0011);
+  if (h > 45 && h < 300 && slope < 0.75 && wood > 0.58) {
+    const t = clamp((wood - 0.58) * 2.4, 0, 0.72);
+    c = [lerp(c[0], 34, t), lerp(c[1], 96, t), lerp(c[2], 52, t)];
+  }
+  if (h > 3 && h < 46 && slope < 0.3 && grain > 0.86) c = [238, 220, 150]; // pale shore grass
+  const shade = clamp((1.08 - slope * 0.55) * light, 0.42, 1.24) * sky.ambient * (0.92 + grain * 0.16);
   return [clamp(c[0] * shade, 0, 255), clamp(c[1] * shade, 0, 255), clamp(c[2] * shade, 0, 255)];
 }
 
@@ -87,16 +95,16 @@ export function buildScenery() {
   const items = [];
   let seed = 1234567;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  for (let i = 0; i < 900; i++) {
+  for (let i = 0; i < 2600; i++) {
     const x = (rnd() - 0.5) * 8200, z = (rnd() - 0.5) * 8200 + 500;
     const h = terrainHeight(x, z);
-    if (h > 24 && h < 330 && Math.abs(x) > 340) {
-      items.push({ kind: 'pine', x, z, y: h, s: 0.8 + rnd() * 0.9, rot: rnd() * 6.28 });
+    if (h > 18 && h < 340 && Math.abs(x) > 320) {
+      items.push({ kind: rnd() > 0.34 ? 'pine' : 'tree', x, z, y: h, s: 0.9 + rnd() * 1.15, rot: rnd() * 6.28, hue: rnd() });
     }
   }
   const villages = [[-1650, 350], [1750, 1150]];
   for (const [vx, vz] of villages) {
-    for (let i = 0; i < 26; i++) {
+    for (let i = 0; i < 44; i++) {
       const x = vx + (rnd() - 0.5) * 520, z = vz + (rnd() - 0.5) * 520;
       const h = terrainHeight(x, z);
       if (h > 4 && h < 120) items.push({ kind: 'house', x, z, y: h, s: 0.9 + rnd() * 0.7, rot: rnd() * 6.28, hue: rnd() });
@@ -111,6 +119,12 @@ export function buildScenery() {
   items.push({ kind: 'hangar', x: -190, z: -260, y: RUNWAY.elev, s: 1, rot: 0.2 });
   items.push({ kind: 'tower', x: 170, z: -120, y: RUNWAY.elev, s: 1, rot: 0 });
   items.push({ kind: 'windsock', x: 90, z: 300, y: RUNWAY.elev, s: 1, rot: 0 });
+  // Harbour life and one cheerful balloon over the bay.
+  for (const [x, z, rot] of [[-2900, -1500, 0.7], [2500, -2100, -0.5], [3300, 900, 1.9], [-3400, 1700, 2.6]]) {
+    items.push({ kind: 'boat', x, z, y: 0, s: 1, rot, hue: rnd() });
+  }
+  items.push({ kind: 'balloon', x: 1450, z: -1750, y: 520, s: 1, rot: 0, hue: 0.4 });
+  items.push({ kind: 'balloon', x: -2550, z: 1250, y: 610, s: 0.8, rot: 0, hue: 0.85 });
   return items;
 }
 
@@ -119,10 +133,10 @@ export function buildClouds() {
   const clouds = [];
   let seed = 987654;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  for (let i = 0; i < 46; i++) {
+  for (let i = 0; i < 34; i++) {
     clouds.push({
-      x: (rnd() - 0.5) * 13000, z: (rnd() - 0.5) * 13000,
-      y: 620 + rnd() * 520, s: 260 + rnd() * 520, puffs: 5 + Math.floor(rnd() * 5),
+      x: (rnd() - 0.5) * 14000, z: (rnd() - 0.5) * 14000,
+      y: 780 + rnd() * 620, s: 200 + rnd() * 340, puffs: 7 + Math.floor(rnd() * 6),
       seed: rnd() * 100,
     });
   }

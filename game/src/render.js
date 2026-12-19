@@ -12,7 +12,7 @@ function cachedHeight(x, z) {
   const key = x + ',' + z;
   let h = heightCache.get(key);
   if (h === undefined) {
-    if (heightCache.size > 26000) heightCache.clear();
+    if (heightCache.size > 60000) heightCache.clear();
     h = terrainHeight(x, z);
     heightCache.set(key, h);
   }
@@ -116,6 +116,32 @@ export function createRenderer(canvas) {
       ctx.beginPath(); ctx.arc(sp.x, sp.y, 25, 0, Math.PI * 2); ctx.fill();
     }
 
+    // First stars when the light goes, and a warm haze hugging the horizon.
+    if (sky.ambient < 0.88) {
+      ctx.fillStyle = 'rgba(255,255,255,.8)';
+      for (let i = 0; i < 90; i++) {
+        const sx = ((i * 173.3) % VIEW_W), sy = ((i * 97.7) % (VIEW_H * 0.42));
+        ctx.globalAlpha = (0.25 + ((i * 37) % 10) / 14) * (0.88 - sky.ambient) * 4;
+        ctx.fillRect(sx, sy, i % 7 === 0 ? 2.4 : 1.4, i % 7 === 0 ? 2.4 : 1.4);
+      }
+      ctx.globalAlpha = 1;
+    }
+    const haze = ctx.createLinearGradient(0, VIEW_H * 0.4, 0, VIEW_H * 0.66);
+    haze.addColorStop(0, 'rgba(255,240,215,0)');
+    haze.addColorStop(1, 'rgba(255,240,215,.20)');
+    ctx.fillStyle = haze; ctx.fillRect(0, VIEW_H * 0.4, VIEW_W, VIEW_H * 0.26);
+    // A skein of birds, far off, flapping slowly across the light.
+    ctx.strokeStyle = 'rgba(30,42,54,.55)'; ctx.lineWidth = 2; ctx.lineCap = 'round';
+    for (let i = 0; i < 7; i++) {
+      const bx = ((c.time * 13 + i * 46) % (VIEW_W + 240)) - 120;
+      const by = 118 + Math.abs(i - 3) * 17 + Math.sin(c.time * 0.8 + i) * 5;
+      const flap = Math.sin(c.time * 6 + i * 1.3) * 4.5;
+      ctx.beginPath();
+      ctx.moveTo(bx - 9, by + flap); ctx.quadraticCurveTo(bx - 3, by - 3, bx, by);
+      ctx.quadraticCurveTo(bx + 3, by - 3, bx + 9, by + flap);
+      ctx.stroke();
+    }
+
     // Sea: everything below the (rolled) horizon line.
     const horizonY = VIEW_H / 2 + Math.tan(c.pitch) * (c.focal || FOCAL);
     ctx.save();
@@ -155,7 +181,7 @@ export function createRenderer(canvas) {
   }
 
   function drawTerrain(c, sky) {
-    const CELL = 145, N = 48;
+    const CELL = 102, N = 62;
     const cx = Math.round(c.cam.x / CELL) * CELL;
     const cz = Math.round(c.cam.z / CELL) * CELL;
     const half = (N / 2) * CELL;
@@ -210,6 +236,28 @@ export function createRenderer(canvas) {
         ctx.stroke();
       }
     }
+  }
+
+  // Country roads linking strip, villages and lighthouse; the west river.
+  function drawRoads(c) {
+    const ribbon = (pts, width, color, lift = 1.6) => {
+      ctx.strokeStyle = color; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      for (let i = 0; i < pts.length - 1; i++) {
+        const a = project(c, pts[i][0], Math.max(terrainHeight(pts[i][0], pts[i][1]), 0) + lift, pts[i][1]);
+        const b = project(c, pts[i + 1][0], Math.max(terrainHeight(pts[i + 1][0], pts[i + 1][1]), 0) + lift, pts[i + 1][1]);
+        if (!a || !b || a.z > 5200) continue;
+        ctx.lineWidth = clamp(a.scale * width, 1, 15);
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      }
+    };
+    const river = [];
+    for (let z = 2600; z >= -2900; z -= 300) river.push([-1500 + Math.sin(z * 0.0009) * 500, z]);
+    ribbon(river, 19, 'rgba(96,176,205,.6)', 0.8);
+    ribbon(river, 7, 'rgba(190,236,248,.5)', 1.1);
+    ribbon([[60, -380], [-500, -180], [-1100, 80], [-1650, 350]], 7.5, 'rgba(222,200,160,.78)');
+    ribbon([[60, 420], [700, 700], [1300, 950], [1750, 1150]], 7.5, 'rgba(222,200,160,.78)');
+    ribbon([[40, -460], [300, -1400], [520, -2050], [620, -2350]], 7, 'rgba(222,200,160,.75)');
+    ribbon([[0, 480], [-350, 1200], [-900, 1750], [-1300, 2100]], 6.5, 'rgba(220,198,156,.72)');
   }
 
   function drawRunway(c, sky, plane, time) {
@@ -415,7 +463,7 @@ export function createRenderer(canvas) {
     for (const crate of mission.crates) {
       const p = project(c, crate.x, crate.y, crate.z);
       if (!p) continue;
-      const s = clamp(p.scale * 3.2, 3, 30);
+      const s = clamp(p.scale * 7.5, 5, 44);
       if (crate.chute && !crate.landed) {
         ctx.fillStyle = '#e4572e';
         ctx.beginPath();
@@ -438,7 +486,7 @@ export function createRenderer(canvas) {
     const visible = [];
     for (const item of scenery) {
       const dist = Math.hypot(item.x - c.cam.x, item.z - c.cam.z);
-      if (dist > 3000) continue;
+      if (dist > (item.kind === 'boat' || item.kind === 'balloon' ? 6500 : 3200)) continue;
       const p = project(c, item.x, item.y, item.z);
       if (!p || p.x < -160 || p.x > VIEW_W + 160 || p.y < -200 || p.y > VIEW_H + 120) continue;
       visible.push({ item, p, dist });
@@ -446,7 +494,67 @@ export function createRenderer(canvas) {
     visible.sort((a, b) => b.dist - a.dist);
     for (const { item, p } of visible) {
       const s = p.scale * item.s;
-      if (item.kind === 'pine') {
+      if (item.kind !== 'boat' && item.kind !== 'balloon') {
+        ctx.fillStyle = 'rgba(16,34,24,.20)';
+        ctx.beginPath();
+        ctx.ellipse(p.x + s * 3.2, p.y + s * 0.4, s * 6.5, s * 1.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (item.kind === 'tree') {
+        if (s < 0.14) continue;
+        ctx.fillStyle = '#5a4230'; ctx.fillRect(p.x - s * 0.55, p.y - s * 5, s * 1.1, s * 5);
+        const blobs = [[0, -10.5, 6.4], [-4.2, -7.6, 4.6], [4.2, -7.8, 4.8], [0, -6.2, 5.2]];
+        const greens = ['#276b3a', '#317d44', '#3a8c4e', '#2c7440'];
+        blobs.forEach(([dx, dy, r], i) => {
+          ctx.fillStyle = greens[(i + Math.floor((item.hue || 0) * 4)) % 4];
+          ctx.beginPath(); ctx.arc(p.x + dx * s, p.y + dy * s, r * s, 0, Math.PI * 2); ctx.fill();
+        });
+        ctx.fillStyle = 'rgba(255,255,210,.20)';
+        ctx.beginPath(); ctx.arc(p.x - s * 2, p.y - s * 12, s * 3.2, 0, Math.PI * 2); ctx.fill();
+      } else if (item.kind === 'boat') {
+        const w = s * 46, bob = Math.sin(time * 1.4 + item.rot * 5) * s * 1.2;
+        ctx.fillStyle = 'rgba(255,255,255,.35)';
+        ctx.beginPath(); ctx.ellipse(p.x, p.y + s * 3, w * 0.75, s * 2.6, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = item.hue > 0.5 ? '#b5502f' : '#27566e';
+        ctx.beginPath();
+        ctx.moveTo(p.x - w / 2, p.y + bob); ctx.lineTo(p.x + w / 2, p.y + bob);
+        ctx.lineTo(p.x + w * 0.34, p.y + s * 6 + bob); ctx.lineTo(p.x - w * 0.34, p.y + s * 6 + bob);
+        ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = '#4a3826'; ctx.lineWidth = Math.max(1.4, s * 1.3);
+        ctx.beginPath(); ctx.moveTo(p.x, p.y + bob); ctx.lineTo(p.x, p.y - s * 40 + bob); ctx.stroke();
+        ctx.fillStyle = 'rgba(253,250,240,.96)';
+        ctx.beginPath();
+        ctx.moveTo(p.x + s * 1.6, p.y - s * 39 + bob);
+        ctx.quadraticCurveTo(p.x + s * 21, p.y - s * 20 + bob, p.x + s * 1.6, p.y - s * 3 + bob);
+        ctx.closePath(); ctx.fill();
+        ctx.fillStyle = 'rgba(240,225,195,.9)';
+        ctx.beginPath();
+        ctx.moveTo(p.x - s * 1.6, p.y - s * 34 + bob);
+        ctx.quadraticCurveTo(p.x - s * 15, p.y - s * 18 + bob, p.x - s * 1.6, p.y - s * 3 + bob);
+        ctx.closePath(); ctx.fill();
+      } else if (item.kind === 'balloon') {
+        const drift = Math.sin(time * 0.07 + item.hue * 9) * 90;
+        const bp = project(c, item.x + drift, item.y + Math.sin(time * 0.22 + item.hue * 7) * 14, item.z);
+        if (!bp) continue;
+        const bs = bp.scale * item.s, R = bs * 34;
+        const cols = item.hue > 0.6 ? ['#e4572e', '#f6c453', '#177e89', '#f4eedd'] : ['#177e89', '#f4eedd', '#e4572e', '#f6c453'];
+        for (let i = 0; i < 8; i++) {
+          ctx.fillStyle = cols[i % 4];
+          ctx.beginPath();
+          ctx.ellipse(bp.x, bp.y, R * Math.abs(Math.cos((i / 8) * Math.PI)), R * 1.12, 0, 0, Math.PI * 2);
+          ctx.globalAlpha = i === 0 ? 1 : 0.92; ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = 'rgba(255,255,255,.28)';
+        ctx.beginPath(); ctx.ellipse(bp.x - R * 0.36, bp.y - R * 0.42, R * 0.24, R * 0.42, 0.4, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = 'rgba(60,44,28,.8)'; ctx.lineWidth = Math.max(1, bs);
+        ctx.beginPath();
+        ctx.moveTo(bp.x - R * 0.34, bp.y + R * 0.98); ctx.lineTo(bp.x - bs * 6, bp.y + R * 1.42);
+        ctx.moveTo(bp.x + R * 0.34, bp.y + R * 0.98); ctx.lineTo(bp.x + bs * 6, bp.y + R * 1.42);
+        ctx.stroke();
+        ctx.fillStyle = '#8a5a30';
+        ctx.fillRect(bp.x - bs * 7, bp.y + R * 1.42, bs * 14, bs * 9);
+      } else if (item.kind === 'pine') {
         if (s < 0.14) continue;
         ctx.fillStyle = '#5a4230';
         ctx.fillRect(p.x - s * 0.5, p.y - s * 4, s, s * 4);
@@ -550,41 +658,78 @@ export function createRenderer(canvas) {
     const list = [];
     for (const cloud of clouds) {
       cloud.x += dt * 7;
-      if (cloud.x - c.cam.x > 8000) cloud.x -= 16000;
+      if (cloud.x - c.cam.x > 9000) cloud.x -= 18000;
       const p = project(c, cloud.x, cloud.y, cloud.z);
-      if (!p || p.z > 9500 || p.z < 850) continue;
+      if (!p || p.z > 10500 || p.z < 1100) continue;
       list.push({ cloud, p });
     }
     list.sort((a, b) => b.p.z - a.p.z);
     for (const { cloud, p } of list) {
-      const w = Math.min(cloud.s * p.scale, 300);
-      if (w < 26) continue;
-      const alpha = clamp(1.15 - p.z / 8000, 0.25, 0.92);
-      // Soft grey belly first, so puffs sit in the sky with volume.
-      const belly = ctx.createRadialGradient(p.x, p.y + w * 0.14, 0, p.x, p.y + w * 0.14, w * 0.85);
-      belly.addColorStop(0, `rgba(120,140,165,${alpha * 0.34})`);
-      belly.addColorStop(1, 'rgba(120,140,165,0)');
-      ctx.fillStyle = belly;
-      ctx.beginPath(); ctx.ellipse(p.x, p.y + w * 0.16, w * 0.88, w * 0.3, 0, 0, Math.PI * 2); ctx.fill();
+      const w = Math.min(cloud.s * p.scale, 250);
+      if (w < 30) continue;
+      const alpha = clamp(1.05 - p.z / 9500, 0.3, 0.88);
+      const warm = sky.ambient < 0.9;
+      // Cumulus: a shaded flat base, then stacked round towers catching light.
+      const puffs = [];
       for (let i = 0; i < cloud.puffs; i++) {
-        const t = i / (cloud.puffs - 1 || 1);
-        const px = p.x + (t - 0.5) * w * 1.5;
-        const py = p.y + Math.sin(cloud.seed + i * 2.1) * w * 0.1;
-        const pr = w * (0.27 - Math.abs(t - 0.5) * 0.22);
-        const g = ctx.createRadialGradient(px, py - pr * 0.35, pr * 0.1, px, py, pr);
-        const warm = sky.ambient < 0.85;
-        g.addColorStop(0, warm ? `rgba(255,214,190,${alpha})` : `rgba(255,255,255,${alpha})`);
-        g.addColorStop(0.75, warm ? `rgba(240,170,160,${alpha * 0.75})` : `rgba(235,244,250,${alpha * 0.8})`);
-        g.addColorStop(1, 'rgba(230,240,248,0)');
+        const tt = i / (cloud.puffs - 1 || 1);
+        const dome = 1 - Math.abs(tt - 0.5) * 1.55;
+        puffs.push({
+          x: p.x + (tt - 0.5) * w * 1.65 + Math.sin(cloud.seed + i * 3.7) * w * 0.06,
+          y: p.y - dome * w * 0.30 + Math.cos(cloud.seed + i * 2.3) * w * 0.045,
+          r: w * (0.16 + dome * 0.17),
+        });
+      }
+      // Base shadow first (cool grey-blue, never pink).
+      ctx.fillStyle = warm ? `rgba(122,104,128,${alpha * 0.5})` : `rgba(148,172,196,${alpha * 0.52})`;
+      for (const q of puffs) {
+        ctx.beginPath(); ctx.ellipse(q.x, q.y + q.r * 0.52, q.r * 1.18, q.r * 0.55, 0, 0, Math.PI * 2); ctx.fill();
+      }
+      for (const q of puffs) {
+        const g = ctx.createRadialGradient(q.x - q.r * 0.32, q.y - q.r * 0.42, q.r * 0.12, q.x, q.y, q.r * 1.08);
+        g.addColorStop(0, warm ? `rgba(255,238,224,${alpha})` : `rgba(255,255,255,${alpha})`);
+        g.addColorStop(0.62, warm ? `rgba(252,205,190,${alpha * 0.94})` : `rgba(242,248,252,${alpha * 0.94})`);
+        g.addColorStop(1, warm ? `rgba(214,164,168,${alpha * 0.55})` : `rgba(205,224,238,${alpha * 0.5})`);
         ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.ellipse(px, py, pr * 1.35, pr * 0.62, 0, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.beginPath(); ctx.arc(q.x, q.y, q.r, 0, Math.PI * 2); ctx.fill();
+      }
+      // Sunlit rim on the tower tops.
+      ctx.strokeStyle = warm ? `rgba(255,214,170,${alpha * 0.75})` : `rgba(255,255,255,${alpha * 0.65})`;
+      ctx.lineWidth = Math.max(1.2, w * 0.016);
+      for (const q of puffs) {
+        ctx.beginPath(); ctx.arc(q.x, q.y, q.r * 0.96, Math.PI * 1.12, Math.PI * 1.72); ctx.stroke();
       }
     }
   }
 
-  function drawParticles(c, plane, dt) {
+  let lastRingIndex = 0;
+  function drawParticles(c, plane, dt, mission) {
+    // Confetti burst the moment a ring is threaded.
+    if (mission && mission.ringIndex > lastRingIndex) {
+      const ring = mission.rings[lastRingIndex];
+      if (ring) for (let i = 0; i < 42; i++) {
+        const a = (i / 42) * Math.PI * 2;
+        particles.push({
+          x: ring.x, y: ring.y, z: ring.z, life: 0.9, max: 0.9, r: 1.5,
+          vx: Math.cos(a) * 17, vy: Math.sin(a) * 17, vz: (i % 5 - 2) * 3,
+          confetti: ['#ffd34d', '#7be495', '#6fd3e7', '#ff9a8a'][i % 4],
+        });
+      }
+      lastRingIndex = mission.ringIndex;
+    }
+    if (mission && mission.ringIndex < lastRingIndex) lastRingIndex = mission.ringIndex;
+    // Wingtip vortices when she is banked hard and pulling.
+    if (Math.abs(plane.bank) > 0.42 && plane.speed > 52 && !plane.onGround) {
+      for (const side of [-1, 1]) {
+        const rx = Math.cos(plane.heading), rz = -Math.sin(plane.heading);
+        particles.push({
+          x: plane.x + rx * side * 8.2 - Math.sin(plane.heading) * 2,
+          y: plane.y + Math.sin(plane.bank) * side * 2.4,
+          z: plane.z + rz * side * 8.2 - Math.cos(plane.heading) * 2,
+          life: 1.15, max: 1.15, r: 0.85, vortex: true,
+        });
+      }
+    }
     if (plane.throttle > 0.25 && !plane.crashed) {
       particles.push({
         x: plane.x - Math.sin(plane.heading) * 9, y: plane.y - 1.4,
@@ -595,15 +740,18 @@ export function createRenderer(canvas) {
     for (let i = particles.length - 1; i >= 0; i--) {
       const pt = particles[i];
       pt.life -= dt;
-      pt.y += dt * 2.2;
+      if (pt.confetti) { pt.x += pt.vx * dt; pt.y += pt.vy * dt; pt.z += pt.vz * dt; pt.vy -= dt * 7; }
+      else pt.y += dt * 2.2;
       if (pt.life <= 0) { particles.splice(i, 1); continue; }
       const p = project(c, pt.x, pt.y, pt.z);
       if (!p) continue;
-      const a = (pt.life / pt.max) * 0.13;
-      ctx.fillStyle = `rgba(240,244,246,${a})`;
+      const a = (pt.life / pt.max) * (pt.confetti ? 0.95 : pt.vortex ? 0.34 : 0.13);
+      ctx.fillStyle = pt.confetti || `rgba(240,244,246,${a})`;
+      if (pt.confetti) ctx.globalAlpha = a;
       ctx.beginPath();
       ctx.arc(p.x, p.y, clamp(pt.r * p.scale * (1.6 - pt.life / pt.max), 1.5, 11), 0, Math.PI * 2);
       ctx.fill();
+      ctx.globalAlpha = 1;
     }
     if (particles.length > 220) particles.splice(0, particles.length - 220);
   }
@@ -627,16 +775,30 @@ export function createRenderer(canvas) {
       const c = cameraFor(plane, mode, time, dt);
       drawSkyAndSea(c, sky, plane);
       drawTerrain(c, sky);
+      drawRoads(c);
       drawRunway(c, sky, plane, time);
       drawRings(c, mission, time);
       drawScenery(c, sky, time);
       drawPlaneShadow(c, plane);
-      drawParticles(c, plane, dt);
+      drawParticles(c, plane, dt, mission);
       drawClouds(c, sky, dt);
       if (mode === 'chase') {
         drawChasePlane(ctx, plane, time, 14.5);
       } else {
         drawCockpit(ctx, plane, headingDeg(plane), plane.y);
+      }
+      // Speed streaks at the frame edges when she is really moving.
+      if (mode === 'chase' && plane.speed > 84) {
+        ctx.strokeStyle = `rgba(255,255,255,${clamp((plane.speed - 84) / 160, 0, 0.3)})`;
+        ctx.lineWidth = 2; ctx.lineCap = 'round';
+        for (let i = 0; i < 16; i++) {
+          const ang = (i / 16) * Math.PI * 2 + 0.2;
+          const r0 = 330 + ((i * 67 + Math.floor(time * 22) * 41) % 130);
+          const x0 = VIEW_W / 2 + Math.cos(ang) * r0 * 1.35;
+          const y0 = VIEW_H / 2 + Math.sin(ang) * r0 * 0.78;
+          ctx.beginPath(); ctx.moveTo(x0, y0);
+          ctx.lineTo(x0 + Math.cos(ang) * 44, y0 + Math.sin(ang) * 26); ctx.stroke();
+        }
       }
       // Gentle vignette for a flown, photographic feel.
       const v = ctx.createRadialGradient(VIEW_W / 2, VIEW_H / 2, VIEW_H * 0.42, VIEW_W / 2, VIEW_H / 2, VIEW_H * 0.95);

@@ -19,19 +19,19 @@ export const RUNWAY = {
 // Sky / light palettes per time of day. Missions pick one.
 export const SKIES = {
   dawn: {
-    top: '#2c4a7c', mid: '#7fa6c9', horizon: '#f6c98b', sun: '#ffd9a0',
-    sunAz: 0.9, sunEl: 0.16, fog: [246, 201, 155], fogNear: 2600, fogFar: 7200,
-    sea: '#2e6f8e', seaHi: '#7fc4d8', ambient: 0.82,
+    top: '#31598f', mid: '#8fb8d8', horizon: '#ffd9a3', sun: '#ffe3ae',
+    sunAz: 0.9, sunEl: 0.16, fog: [248, 211, 168], fogNear: 3000, fogFar: 8000,
+    sea: '#276b8c', seaHi: '#93d2de', ambient: 0.9,
   },
   noon: {
-    top: '#2f6fd0', mid: '#79b4e8', horizon: '#d9eef7', sun: '#fff6d8',
-    sunAz: 2.4, sunEl: 0.95, fog: [205, 232, 245], fogNear: 3400, fogFar: 9000,
-    sea: '#1f7fa8', seaHi: '#8fd8ec', ambient: 1.0,
+    top: '#1f63c8', mid: '#6fb2ec', horizon: '#e3f3f8', sun: '#fff6d8',
+    sunAz: 2.4, sunEl: 0.95, fog: [214, 238, 248], fogNear: 3800, fogFar: 9500,
+    sea: '#17769e', seaHi: '#9fe0ee', ambient: 1.04,
   },
   dusk: {
-    top: '#2a2a5e', mid: '#8a4a72', horizon: '#ff9a56', sun: '#ffb37a',
-    sunAz: -1.25, sunEl: 0.07, fog: [240, 150, 105], fogNear: 2200, fogFar: 6400,
-    sea: '#33506e', seaHi: '#e89a6a', ambient: 0.72,
+    top: '#25255c', mid: '#9a5578', horizon: '#ffb066', sun: '#ffc07d',
+    sunAz: -1.25, sunEl: 0.07, fog: [246, 168, 116], fogNear: 2600, fogFar: 7200,
+    sea: '#2e4d6e', seaHi: '#f2a56e', ambient: 0.8,
   },
 };
 
@@ -40,10 +40,10 @@ export const TERRAIN_RAMP = [
   [-40, [38, 92, 110]],   // deep shelf
   [-4,  [64, 140, 150]],  // shallows
   [2,   [232, 214, 160]], // sand
-  [10,  [126, 184, 96]],  // meadow
-  [70,  [84, 150, 78]],   // fields
-  [170, [62, 116, 66]],   // forest green
-  [300, [104, 102, 92]],  // rock
+  [10,  [132, 196, 98]],  // meadow
+  [70,  [82, 164, 80]],   // fields
+  [170, [54, 128, 70]],   // forest green
+  [300, [116, 108, 96]],  // rock
   [430, [150, 146, 140]], // high rock
   [560, [240, 244, 248]], // snow cap
 ];
