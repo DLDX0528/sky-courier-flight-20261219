@@ -1,0 +1,130 @@
+// The island: one analytic heightfield shared by rendering, collision and
+// the minimap, so what you see is exactly what you can hit. A volcanic
+// cone in the north, rolling fields, a flattened apron for the runway.
+import { RUNWAY, TERRAIN_RAMP, clamp, lerp, smoothNoise } from './config.js';
+
+function fbm(x, z, octaves) {
+  let sum = 0, amp = 1, freq = 1, norm = 0;
+  for (let i = 0; i < octaves; i++) {
+    sum += smoothNoise(x * freq, z * freq) * amp;
+    norm += amp; amp *= 0.5; freq *= 2.03;
+  }
+  return sum / norm;
+}
+
+// Height in metres above sea level at world (x, z). North is +z.
+export function terrainHeight(x, z) {
+  const d = Math.hypot(x, z - 500);
+  // Island dome with a ragged coastline.
+  const coast = 4300 + (fbm(x * 0.00035 + 9, z * 0.00035 + 3, 3) - 0.5) * 1500;
+  let h = Math.max(0, 1 - d / coast);
+  h = Math.pow(h, 1.6) * 300;
+  // The northern cone (Mount Courier) with a crater dip.
+  const cd = Math.hypot(x - 500, z - 2700);
+  const cone = Math.max(0, 1 - cd / 1900);
+  h += Math.pow(cone, 1.8) * 520;
+  if (cd < 260) h -= (1 - cd / 260) * 55;
+  // Rolling detail, stronger inland.
+  const inland = clamp(h / 120, 0, 1);
+  h += (fbm(x * 0.0016, z * 0.0016, 4) - 0.5) * 130 * inland;
+  h += (fbm(x * 0.006 + 40, z * 0.006, 3) - 0.5) * 22 * inland;
+  // A river valley carving down the west side to a bay.
+  const river = Math.exp(-Math.pow((x + 1500 + Math.sin(z * 0.0009) * 500) / 260, 2));
+  h -= river * clamp(h, 0, 90) * 0.75;
+  // Flatten the airfield apron and the long southern approach corridor,
+  // so final approach to runway 36 crosses flat fields, not a ridge.
+  const ax = Math.abs(x - RUNWAY.x);
+  const azNorm = z < RUNWAY.z ? Math.abs(z - RUNWAY.z) / 2700 : Math.abs(z - RUNWAY.z) / 950;
+  const apron = clamp(1 - Math.max(ax / 560, azNorm), 0, 1);
+  let flat = apron * apron * (3 - 2 * apron);
+  // Approach corridor: strongly flat within 700 m of the centreline,
+  // from 3 km south of the threshold to just past the far end.
+  const corrX = clamp(1 - ax / 720, 0, 1);
+  const corrZ = clamp(1 - Math.max(0, -3000 - z, z - 700) / 900, 0, 1);
+  const corridor = (corrX * corrX * (3 - 2 * corrX)) * (corrZ * corrZ * (3 - 2 * corrZ));
+  flat = Math.max(flat, corridor * 0.94);
+  h = lerp(h, RUNWAY.elev, flat);
+  // Sink below the sea away from the island.
+  if (d > coast) h = lerp(h, -46, clamp((d - coast) / 900, 0, 1));
+  return h;
+}
+
+export function isOverRunway(x, z) {
+  return Math.abs(x - RUNWAY.x) < RUNWAY.width / 2 &&
+         z > RUNWAY.thresholdZ && z < RUNWAY.farZ;
+}
+
+// Colour for a terrain facet: ramp by height, shaded by slope and by a
+// checker of farm fields on the low flat land.
+export function terrainColor(x, z, h, slope, sky) {
+  let c = TERRAIN_RAMP[TERRAIN_RAMP.length - 1][1];
+  for (let i = 1; i < TERRAIN_RAMP.length; i++) {
+    if (h <= TERRAIN_RAMP[i][0]) {
+      const [h0, c0] = TERRAIN_RAMP[i - 1];
+      const [h1, c1] = TERRAIN_RAMP[i];
+      const t = clamp((h - h0) / (h1 - h0), 0, 1);
+      c = [lerp(c0[0], c1[0], t), lerp(c0[1], c1[1], t), lerp(c0[2], c1[2], t)];
+      break;
+    }
+  }
+  // Patchwork fields: two greens and a wheat tone in 240 m squares.
+  if (h > 6 && h < 110 && slope < 0.22) {
+    const fx = Math.floor(x / 300), fz = Math.floor(z / 300);
+    const pick = ((fx * 7 + fz * 13) % 5 + 5) % 5;
+    if (pick === 0) c = [214, 186, 92];
+    else if (pick === 1) c = [92, 172, 78];
+    else if (pick === 2) c = [150, 198, 88];
+    else if (pick === 3) c = [70, 140, 92];
+  }
+  if (slope > 0.8 && h > 80) c = [128, 120, 108];       // bare rock faces
+  const shade = clamp(1.08 - slope * 0.55, 0.55, 1.1) * sky.ambient;
+  return [clamp(c[0] * shade, 0, 255), clamp(c[1] * shade, 0, 255), clamp(c[2] * shade, 0, 255)];
+}
+
+// Scenery anchors, generated once: pines on the slopes, houses in two
+// villages, a lighthouse on the south point, wind turbines on the ridge.
+export function buildScenery() {
+  const items = [];
+  let seed = 1234567;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 900; i++) {
+    const x = (rnd() - 0.5) * 8200, z = (rnd() - 0.5) * 8200 + 500;
+    const h = terrainHeight(x, z);
+    if (h > 24 && h < 330 && Math.abs(x) > 340) {
+      items.push({ kind: 'pine', x, z, y: h, s: 0.8 + rnd() * 0.9, rot: rnd() * 6.28 });
+    }
+  }
+  const villages = [[-1650, 350], [1750, 1150]];
+  for (const [vx, vz] of villages) {
+    for (let i = 0; i < 26; i++) {
+      const x = vx + (rnd() - 0.5) * 520, z = vz + (rnd() - 0.5) * 520;
+      const h = terrainHeight(x, z);
+      if (h > 4 && h < 120) items.push({ kind: 'house', x, z, y: h, s: 0.9 + rnd() * 0.7, rot: rnd() * 6.28, hue: rnd() });
+    }
+  }
+  items.push({ kind: 'lighthouse', x: 620, z: -2350, y: Math.max(terrainHeight(620, -2350), 6), s: 1, rot: 0 });
+  for (let i = 0; i < 5; i++) {
+    const x = -1900 + i * 420, z = 2050 + Math.sin(i * 1.7) * 260;
+    items.push({ kind: 'turbine', x, z, y: terrainHeight(x, z), s: 1, rot: i });
+  }
+  // Airfield furniture: hangar, tower, windsock, fuel drums.
+  items.push({ kind: 'hangar', x: -190, z: -260, y: RUNWAY.elev, s: 1, rot: 0.2 });
+  items.push({ kind: 'tower', x: 170, z: -120, y: RUNWAY.elev, s: 1, rot: 0 });
+  items.push({ kind: 'windsock', x: 90, z: 300, y: RUNWAY.elev, s: 1, rot: 0 });
+  return items;
+}
+
+// Puffy billboard clouds drifting slowly east, in two altitude bands.
+export function buildClouds() {
+  const clouds = [];
+  let seed = 987654;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 46; i++) {
+    clouds.push({
+      x: (rnd() - 0.5) * 13000, z: (rnd() - 0.5) * 13000,
+      y: 620 + rnd() * 520, s: 260 + rnd() * 520, puffs: 5 + Math.floor(rnd() * 5),
+      seed: rnd() * 100,
+    });
+  }
+  return clouds;
+}
